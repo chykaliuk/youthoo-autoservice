@@ -12,15 +12,14 @@ function loadScript(src) {
 }
 
 async function showDesktopCar() {
-  const image = new Image();
-  image.src = 'assets/bmw-turn.webp';
-  await image.decode();
   const context = canvas.getContext('2d');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const columns = 8;
-  const frameCount = 64;
-  const tileWidth = image.width / columns;
-  const tileHeight = image.height / (frameCount / columns);
+  const columns = 4;
+  const framesPerSheet = columns * columns;
+  const sheets = new Array(4);
+  const frameCount = sheets.length * framesPerSheet;
+  const fallback = new Image();
+  fallback.src = 'assets/bmw-turn.webp';
   let frame = null;
   let current = null;
   let lastTime = null;
@@ -45,13 +44,19 @@ async function showDesktopCar() {
       ? target
       : current + difference * (1 - Math.exp(-elapsed / 85));
     const tile = Math.round(current);
+    const sheet = sheets[Math.floor(tile / framesPerSheet)];
 
-    if (tile !== lastTile) {
+    if ((sheet || fallback.complete && fallback.naturalWidth) && tile !== lastTile) {
+      const image = sheet || fallback;
+      const grid = sheet ? columns : 8;
+      const index = sheet ? tile % framesPerSheet : tile;
+      const tileWidth = image.naturalWidth / grid;
+      const tileHeight = image.naturalHeight / grid;
       const scale = Math.min(canvas.width / tileWidth, canvas.height / tileHeight);
       const width = tileWidth * scale;
       const height = tileHeight * scale;
       context.clearRect(0, 0, canvas.width, canvas.height);
-      context.drawImage(image, (tile % columns) * tileWidth, Math.floor(tile / columns) * tileHeight,
+      context.drawImage(image, (index % grid) * tileWidth, Math.floor(index / grid) * tileHeight,
         tileWidth, tileHeight, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
       stage.classList.add('ready');
       lastTile = tile;
@@ -65,11 +70,23 @@ async function showDesktopCar() {
     if (frame === null) frame = requestAnimationFrame(draw);
   }
 
+  fallback.decode().then(schedule, () => {});
+  async function loadSheet(index) {
+    const image = new Image();
+    image.src = 'assets/bmw-turn-hd-' + index + '.webp';
+    await image.decode();
+    sheets[index] = image;
+    if (Math.floor(lastTile / framesPerSheet) === index) lastTile = -1;
+    schedule();
+  }
+  // Give the opening angle priority, then load the rest in the background.
+  loadSheet(0).catch(() => {}).then(() => Promise.allSettled([1, 2, 3].map(loadSheet)));
+
   new ResizeObserver(() => {
     const rect = stage.getBoundingClientRect();
     stageHeight = rect.height;
     stageBottom = rect.bottom + window.scrollY;
-    const scale = Math.min(1, 960 / canvas.clientWidth);
+    const scale = Math.min(devicePixelRatio, 1.5, 1920 / canvas.clientWidth, 1080 / canvas.clientHeight);
     canvas.width = Math.max(1, Math.round(canvas.clientWidth * scale));
     canvas.height = Math.max(1, Math.round(canvas.clientHeight * scale));
     lastTile = -1;
