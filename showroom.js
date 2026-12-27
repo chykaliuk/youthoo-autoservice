@@ -51,31 +51,66 @@ async function buildShowroom() {
   pivot.add(car);
   if (dimensions.x > dimensions.z) car.parent.rotation.y = Math.PI / 2;
   scene.add(pivot);
-  const size = {x: 4.8, z: 4.8};
+  const startAngle = -2.45;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  let pending = false;
-  function draw() {
-    pending = false;
-    const rect = stage.getBoundingClientRect();
-    if (rect.bottom < 0 || rect.top > innerHeight) return;
-    const progress = Math.min(1, window.scrollY / rect.height);
-    const angle = reduced.matches ? -2.45 : -2.45 + progress * 5.2;
-    const distance = Math.max(size.z, size.x) * Math.max(1.34, 2.26 / camera.aspect);
-    camera.position.set(Math.sin(angle) * distance, distance * 0.19, -Math.cos(angle) * distance);
-    camera.lookAt(0, 0, 0);
-    renderer.render(scene, camera);
-    stage.classList.add('ready');
+  let frame = null;
+  let previousTime = null;
+  let angle = null;
+  let stageHeight = stage.offsetHeight;
+  let stageBottom = stage.offsetTop + stageHeight;
+  let needsRender = true;
+
+  function draw(time) {
+    frame = null;
+    const scrollY = Math.max(0, window.scrollY);
+    const progress = Math.min(1, scrollY / stageHeight);
+    const targetAngle = reduced.matches ? startAngle : startAngle + progress * 5.2;
+    if (scrollY >= stageBottom) {
+      angle = null;
+      previousTime = null;
+      return;
+    }
+
+    const previousAngle = angle;
+    const elapsed = previousTime === null ? 16.7 : Math.min(time - previousTime, 50);
+    previousTime = time;
+    // Let small touchpad steps track closely, and ease larger mouse wheel jumps.
+    const difference = targetAngle - (angle ?? targetAngle);
+    const timeConstant = Math.abs(difference) > 0.1 ? 85 : 35;
+    angle = reduced.matches || Math.abs(difference) < 0.002
+      ? targetAngle
+      : angle + difference * (1 - Math.exp(-elapsed / timeConstant));
+
+    if (needsRender || angle !== previousAngle) {
+      const distance = 4.8 * Math.max(1.34, 2.26 / camera.aspect);
+      camera.position.set(Math.sin(angle) * distance, distance * 0.19, -Math.cos(angle) * distance);
+      camera.lookAt(0, 0, 0);
+      renderer.render(scene, camera);
+      stage.classList.add('ready');
+      needsRender = false;
+    }
+
+    if (angle !== targetAngle) schedule();
+    else previousTime = null;
   }
+
   function schedule() {
-    if (pending) return;
-    pending = true;
-    requestAnimationFrame(draw);
+    if (frame === null) frame = requestAnimationFrame(draw);
   }
+
   new ResizeObserver(() => {
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
-    renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
-    camera.aspect = canvas.clientWidth / canvas.clientHeight;
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    if (!width || !height) return;
+    const rect = stage.getBoundingClientRect();
+    stageHeight = rect.height;
+    stageBottom = rect.bottom + window.scrollY;
+    const pixelBudget = Math.sqrt(1400000 / (width * height));
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6, pixelBudget));
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
     camera.updateProjectionMatrix();
+    needsRender = true;
     schedule();
   }).observe(canvas);
   addEventListener('scroll', schedule, {passive: true});
