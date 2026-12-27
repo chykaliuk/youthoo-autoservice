@@ -78,7 +78,21 @@ footer address { font-style: normal }
 footer a:hover { color: #d7f658 }
 .legal { grid-column: 1/-1; display: flex; flex-wrap: wrap; gap: 12px 26px; padding-top: 22px; border-top: 1px solid #ffffff29 }
 .legal span { margin-right: auto }
+.copy-notice:not(:empty) {
+  position: fixed;
+  z-index: 8;
+  right: 20px;
+  bottom: 20px;
+  max-width: calc(100vw - 40px);
+  padding: 12px 18px;
+  background: #d7f658;
+  color: #111715;
+  border-radius: 8px;
+  font-weight: 800;
+  box-shadow: 0 4px 20px #0008;
+}
 @media(max-width:740px) {
+  .copy-notice:not(:empty) { bottom: calc(70px + env(safe-area-inset-bottom)) }
   footer { grid-template-columns: 1fr; gap: 20px; padding-bottom: 48px }
   .legal span { width: 100% }
   .hero::before { background: linear-gradient(180deg,transparent 34vw,#0b1318ab 52vw,#0b1318 70vw) }

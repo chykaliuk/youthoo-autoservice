@@ -19,3 +19,45 @@ document.querySelector('#loadmap')?.addEventListener('click', () => {
   document.querySelector('#map').replaceChildren(frame);
 });
 document.querySelector('.year').textContent = new Date().getFullYear();
+
+const emailLinks = document.querySelectorAll('a[href="mailto:youthoo@t-online.de"]');
+if (emailLinks.length) {
+  const notice = document.createElement('div');
+  notice.className = 'copy-notice';
+  notice.setAttribute('role', 'status');
+  document.body.append(notice);
+  let dismissNotice;
+
+  for (const link of emailLinks) {
+    link.title = 'E-Mail-Adresse kopieren';
+    link.addEventListener('click', async event => {
+      event.preventDefault();
+      const email = link.getAttribute('href').slice('mailto:'.length);
+      let copied = false;
+      try {
+        await navigator.clipboard.writeText(email);
+        copied = true;
+      } catch {
+        // Support local previews and browsers that deny the Clipboard API.
+        const field = document.createElement('textarea');
+        field.value = email;
+        field.readOnly = true;
+        field.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+        document.body.append(field);
+        field.select();
+        try {
+          copied = document.execCommand('copy');
+        } catch {
+          copied = false;
+        } finally {
+          field.remove();
+          link.focus({preventScroll: true});
+        }
+      }
+
+      notice.textContent = copied ? 'E-Mail-Adresse kopiert.' : 'Bitte markieren und kopieren: ' + email;
+      clearTimeout(dismissNotice);
+      dismissNotice = setTimeout(() => { notice.textContent = ''; }, 4000);
+    });
+  }
+}

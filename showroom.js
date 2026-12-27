@@ -1,7 +1,87 @@
 const stage = document.querySelector('.hero');
 const canvas = stage.querySelector('canvas');
 
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.onload = resolve;
+    script.onerror = reject;
+    script.src = src;
+    document.head.append(script);
+  });
+}
+
+async function showDesktopCar() {
+  const image = new Image();
+  image.src = 'assets/bmw-turn.webp';
+  await image.decode();
+  const context = canvas.getContext('2d');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const columns = 8;
+  const frameCount = 64;
+  const tileWidth = image.width / columns;
+  const tileHeight = image.height / (frameCount / columns);
+  let frame = null;
+  let current = null;
+  let lastTime = null;
+  let lastTile = -1;
+  let stageHeight = stage.offsetHeight;
+  let stageBottom = stage.offsetTop + stageHeight;
+
+  function draw(time) {
+    frame = null;
+    const scrollY = Math.max(0, window.scrollY);
+    if (scrollY >= stageBottom) {
+      current = lastTime = null;
+      return;
+    }
+
+    const target = reduced.matches ? 0 : Math.min(1, scrollY / stageHeight) * (frameCount - 1);
+    const elapsed = lastTime === null ? 16.7 : Math.min(time - lastTime, 50);
+    lastTime = time;
+    current ??= target;
+    const difference = target - current;
+    current = reduced.matches || Math.abs(difference) < 0.25
+      ? target
+      : current + difference * (1 - Math.exp(-elapsed / 85));
+    const tile = Math.round(current);
+
+    if (tile !== lastTile) {
+      const scale = Math.min(canvas.width / tileWidth, canvas.height / tileHeight);
+      const width = tileWidth * scale;
+      const height = tileHeight * scale;
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, (tile % columns) * tileWidth, Math.floor(tile / columns) * tileHeight,
+        tileWidth, tileHeight, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+      stage.classList.add('ready');
+      lastTile = tile;
+    }
+
+    if (current !== target) schedule();
+    else lastTime = null;
+  }
+
+  function schedule() {
+    if (frame === null) frame = requestAnimationFrame(draw);
+  }
+
+  new ResizeObserver(() => {
+    const rect = stage.getBoundingClientRect();
+    stageHeight = rect.height;
+    stageBottom = rect.bottom + window.scrollY;
+    const scale = Math.min(1, 960 / canvas.clientWidth);
+    canvas.width = Math.max(1, Math.round(canvas.clientWidth * scale));
+    canvas.height = Math.max(1, Math.round(canvas.clientHeight * scale));
+    lastTile = -1;
+    schedule();
+  }).observe(canvas);
+  addEventListener('scroll', schedule, {passive: true});
+  reduced.addEventListener('change', schedule);
+}
+
 async function buildShowroom() {
+  await loadScript('assets/three.js');
+  await Promise.all(['assets/room.js', 'assets/gltf.js'].map(loadScript));
   const renderer = new THREE.WebGLRenderer({canvas, alpha: true, antialias: true});
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -16,13 +96,7 @@ async function buildShowroom() {
 
   let buffer;
   if (location.protocol === 'file:') {
-    await new Promise((resolve, reject) => {
-      const script = document.createElement('script');
-      script.onload = resolve;
-      script.onerror = reject;
-      script.src = 'assets/model.js';
-      document.head.append(script);
-    });
+    await loadScript('assets/model.js');
     const data = atob(window.carData);
     window.carData = null;
     const bytes = new Uint8Array(data.length);
@@ -116,4 +190,7 @@ async function buildShowroom() {
   addEventListener('scroll', schedule, {passive: true});
   reduced.addEventListener('change', schedule);
 }
-buildShowroom().catch(error => console.warn('3D-Ansicht nicht verfügbar', error));
+const startShowroom = matchMedia('(pointer: coarse) and (hover: none)').matches
+  ? buildShowroom
+  : showDesktopCar;
+startShowroom().catch(error => console.warn('Fahrzeugansicht nicht verfügbar', error));
